@@ -1,0 +1,69 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      TARGET FRAMEWORK NOTE:
+      NX 2412 startup folder mechanism loads only .NET Framework DLLs.
+      The official NX Open Wizard template targets net472/.NET Framework 4.x.
+      Use net48 to match NX's startup loader expectations.
+    -->
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>false</UseWPF>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <LangVersion>10</LangVersion>
+    <AssemblyName>NXPLMInterface</AssemblyName>
+    <RootNamespace>NXPLMInterface</RootNamespace>
+    <OutputType>Library</OutputType>
+
+    <!--
+      NX Add-In DLLs must be placed in a folder referenced by %UGII_CUSTOM_DIRECTORY_FILE%
+      or copied to the NX startup folder. The post-build event below copies the output
+      to a configurable path – adjust $(NXStartupDir) in your environment.
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      NuGet packages required:
+        1. Microsoft.Web.WebView2          – Chromium-based browser control (WinForms)
+        2. Newtonsoft.Json                  – JSON serialisation for attribute bridge
+        3. NX Open assemblies               – Reference manually from %UGII_BASE_DIR%\NXBIN\managed\
+                                              (NXOpen.dll, NXOpen.UF.dll, NXOpen.Utilities.dll)
+    -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4078.44" />
+    <PackageReference Include="Newtonsoft.Json"        Version="13.0.3" />
+    <!-- System.Net.Http is a framework assembly in net48 and needs an explicit reference -->
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <!--
+    Add references to NX Open managed assemblies.
+    These are NOT available on NuGet; they must be referenced from the local NX installation.
+    managed       = .NET Framework 4.8  ← aktuell (NX startup loader erwartet .NET Framework)
+    managed_core  = .NET 8              (intern von NX, nicht fuer User Add-Ins)
+  -->
+  <ItemGroup>
+    <Reference Include="NXOpen">
+      <HintPath>$(UGII_BASE_DIR)\NXBIN\managed\NXOpen.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="NXOpen.UF">
+      <HintPath>$(UGII_BASE_DIR)\NXBIN\managed\NXOpen.UF.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="NXOpen.Utilities">
+      <HintPath>$(UGII_BASE_DIR)\NXBIN\managed\NXOpen.Utilities.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Copy WebView2 runtime artefacts to output so NX can find them -->
+  <ItemGroup>
+    <Content Include="wwwroot\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

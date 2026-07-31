@@ -1,0 +1,26 @@
+#
+# NX Custom Directory List (udlist.dat)
+#
+# Diese Datei teilt NX mit, in welchen Ordnern es nach Add-Ins,
+# Menüs und Startup-DLLs suchen soll.
+#
+# Einbindung in NX:
+#   Setze die Umgebungsvariable UGII_CUSTOM_DIRECTORY_FILE auf den
+#   vollständigen Pfad dieser Datei, z. B. in ugii_env.dat:
+#
+#     UGII_CUSTOM_DIRECTORY_FILE=C:\NX_Addins\udlist.dat
+#
+# NX durchsucht jeden eingetragenen Ordner nach folgenden Unterordnern:
+#   startup\      → DLLs werden beim NX-Start automatisch geladen
+#   application\  → .men / .mtx Ribbon-Dateien
+#   bitmaps\      → Icons (*.bmp, 16×16 px)
+#   menus\        → Klassische Pull-Down-Menüs
+#
+# Format: Ein absoluter Pfad pro Zeile. Kein abschließender Backslash.
+# Leerzeilen und Kommentare (#) werden ignoriert.
+#
+# ---------------------------------------------------------------------------
+# ANPASSEN: Ändere den Pfad auf dein tatsächliches Deployment-Verzeichnis.
+# ---------------------------------------------------------------------------
+
+C:\NX_Addins\NXPLMInterface

@@ -1,0 +1,16 @@
+Dieser Ordner wird von NX beim Start nach Managed DLLs durchsucht.
+
+Erforderliche Dateien nach dem Build (dotnet build -c Release):
+  NXPLMInterface.dll
+  Microsoft.Web.WebView2.Core.dll
+  Microsoft.Web.WebView2.WinForms.dll
+  WebView2Loader.dll
+  Newtonsoft.Json.dll
+
+Sowie der gesamte wwwroot\ Unterordner:
+  wwwroot\
+    index.html
+    app.js
+
+Verwende das PowerShell-Skript ..\..\..\scripts\Deploy-ToNX.ps1
+um den Build-Output automatisch in diesen Ordner zu kopieren.
