@@ -1,53 +1,13 @@
 VERSION 120
-#
-# plm_interface.men
-#
-# NX Ribbon / Menü-Definition für das PLM Interface Add-In.
-#
-# Ablageort:  <udlist-Ordner>\application\plm_interface.men
-# NX-Version: NX 1953+ (Classic .men Format, kompatibel mit allen NX-Versionen)
-#
-# Dieses File fügt dem NX Gateway-Hauptmenü einen eigenen Cascading-Button
-# "PLM Interface" hinzu. Darin befinden sich zwei Aktionen:
-#   1. "Teilsuche öffnen"  – öffnet das WebView2-Browserfenster
-#   2. "Über..."           – zeigt Versionsinformation
-#
-# HINWEIS: Die Startup-DLL (NXPLMInterface.dll im startup\-Ordner) öffnet
-# das Fenster bereits automatisch beim NX-Start. Dieser Menüeintrag dient
-# dazu, das Fenster nach dem Schließen erneut zu öffnen.
-#
-# Aktion-Callback: NX Open ruft bei einem Button-Klick die Funktion
-#   NXStartup.Startup(string[] args)
-# in NXPLMInterface.dll auf. Die Methode prüft, ob das Fenster bereits
-# offen ist, und bringt es ggf. wieder in den Vordergrund.
-# ---------------------------------------------------------------------------
 
 EDIT UG_GATEWAY_MAIN_MENUBAR
 
-  CASCADE_BUTTON PLM_INTERFACE_CASCADE
-    LABEL PLM Interface
-    BITMAP plm_interface_16
+MENU PEB_PLM_HIDDEN_MENU
 
-    # ------------------------------------------------------------------
-    # Hauptaktion: Browserfenster öffnen / in den Vordergrund bringen
-    # ------------------------------------------------------------------
-    BUTTON PLM_OPEN_BROWSER
-      LABEL Teilsuche öffnen...
-      BITMAP plm_open_16
-      TOOLTIP Öffnet das PLM-Suchinterface in einem WebView2-Fenster
-      ACTION NXPLMInterface.dll
+BUTTON PLM_OPEN_BROWSER
+LABEL PEB PLM Interface...
+MESSAGE PEB PLM Interface oeffnen / in den Vordergrund bringen
+BITMAP nx_information_16
+ACTIONS PEB_PLM_INTERFACE__OPEN_BROWSER
 
-    SEPARATOR
-
-    # ------------------------------------------------------------------
-    # Info-Button (öffnet einfaches MessageBox über PLMBridge)
-    # ------------------------------------------------------------------
-    BUTTON PLM_ABOUT
-      LABEL Über PLM Interface...
-      BITMAP nx_information_16
-      TOOLTIP Version und Lizenzinformation
-      ACTION NXPLMInterface_About.dll
-
-  END_OF_AFTER
-
-END_OF_AFTER
+END_OF_MENU

@@ -1,0 +1,16 @@
+!
+!  PEB PLM Interface ribbon tab file (RTB)
+!  Wird via RegisterAddOnRibbonFile registriert.
+!  Erzeugt einen neuen "PEB PLM" Tab im NX-Ribbon wenn der Add-On aktiv ist.
+!
+
+TITLE PEB PLM
+VERSION 170
+
+BEGIN_GROUP PEB_PLM_INTERFACE_GROUP
+LABEL PEB PLM Interface
+
+    BUTTON PLM_OPEN_BROWSER
+    RIBBON_STYLE LARGE_IMAGE_AND_TEXT
+
+END_GROUP

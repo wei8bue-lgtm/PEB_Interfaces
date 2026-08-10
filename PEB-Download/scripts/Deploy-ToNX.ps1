@@ -21,6 +21,7 @@ $PublishDir  = Join-Path $ProjectDir "publish\$Configuration\$TargetFramework"
 $DeployDir   = Join-Path $RepoRoot "deploy"
 $StartupDest = Join-Path $NXAddInRoot "startup"
 $AppDest     = Join-Path $NXAddInRoot "application"
+$MenusDest   = Join-Path $NXAddInRoot "menus"
 $WwwDest     = Join-Path $StartupDest "wwwroot"
 
 function Write-Step([string]$Message) { Write-Host "`n>>> $Message" -ForegroundColor Cyan }
@@ -75,7 +76,7 @@ Assert-Path $PublishDir "Publish-Ausgabe"
 Write-OK "Publish erfolgreich: $PublishDir"
 
 Write-Step "Deployment-Ordner vorbereiten"
-foreach ($dir in @($StartupDest, $AppDest, $WwwDest)) {
+foreach ($dir in @($StartupDest, $AppDest, $MenusDest, $WwwDest)) {
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null; Write-OK "Erstellt: $dir" }
     else { Write-OK "Vorhanden: $dir" }
 }
@@ -98,10 +99,17 @@ Assert-Path $wwwSrc "wwwroot-Quellordner"
 Copy-Item -Path (Join-Path $wwwSrc "*") -Destination $WwwDest -Recurse -Force
 Write-OK "wwwroot\ -> $WwwDest"
 
-Write-Step "Menuedatei in application\ kopieren"
-$menSrc = Join-Path $DeployDir "NXPLMInterface\application\plm_interface.men"
-if (Test-Path $menSrc) { Copy-Item $menSrc $AppDest -Force; Write-OK "plm_interface.men" }
-else { Write-Warn "plm_interface.men nicht gefunden - Menue nicht deployed." }
+Write-Step "Menuedateien deployen"
+# startup\ – RTB/GRB (Ribbon-Layout) + MEN (Button-Aktionen) werden von NX beim Start geladen.
+# Das MEN-File MUSS in startup\ liegen, nicht application\, da RegisterAddOn keinen
+# Application-Context-Switch auslöst und application\*.men daher nie geladen werden.
+$menSrc = Join-Path $DeployDir "NXPLMInterface\startup\plm_interface.men"
+$grbSrc = Join-Path $DeployDir "NXPLMInterface\startup\plm_interface.grb"
+$rtbSrc = Join-Path $DeployDir "NXPLMInterface\startup\plm_interface.rtb"
+if (Test-Path $menSrc) { Copy-Item $menSrc $StartupDest -Force; Write-OK "plm_interface.men -> startup\" }
+else { Write-Warn "startup\plm_interface.men nicht gefunden." }
+if (Test-Path $rtbSrc) { Copy-Item $rtbSrc $StartupDest -Force; Write-OK "plm_interface.rtb -> startup\" }
+if (Test-Path $grbSrc) { Copy-Item $grbSrc $StartupDest -Force; Write-OK "plm_interface.grb -> startup\" }
 
 Write-Step "udlist.dat kopieren"
 $udlistSrc = Join-Path $DeployDir "udlist.dat"

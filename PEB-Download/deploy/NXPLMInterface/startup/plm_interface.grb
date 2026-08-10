@@ -1,0 +1,11 @@
+!
+!  PEB PLM Interface ribbon group file
+!  Wird via RegisterAddOnRibbonFile registriert.
+!  Erscheint im NX-Ribbon wenn der Add-On aktiv ist (UG_APP_NOPART, UG_APP_GATEWAY).
+!
+
+TITLE PEB PLM Interface
+VERSION 170
+
+BUTTON PLM_OPEN_BROWSER
+RIBBON_STYLE LARGE_IMAGE_AND_TEXT

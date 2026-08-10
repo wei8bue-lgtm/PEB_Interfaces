@@ -115,6 +115,33 @@
           </button>
         </div>
 
+        <!-- Column filters – visible once search returns results -->
+        <div id="table-filters" class="hidden flex items-center gap-2 mb-3 flex-wrap">
+          <span class="text-xs font-medium text-slate-500 shrink-0">Filter:</span>
+          <input id="filter-name" type="text" placeholder="Name…"
+                 oninput="App.applyTableFilters()"
+                 class="flex-1 min-w-[8rem] rounded-lg border border-slate-300 bg-white
+                        px-3 py-1.5 text-xs focus:outline-none focus:ring-2
+                        focus:ring-brand/50 focus:border-brand transition" />
+          <input id="filter-material" type="text" placeholder="Material…"
+                 oninput="App.applyTableFilters()"
+                 class="flex-1 min-w-[8rem] rounded-lg border border-slate-300 bg-white
+                        px-3 py-1.5 text-xs focus:outline-none focus:ring-2
+                        focus:ring-brand/50 focus:border-brand transition" />
+          <select id="filter-status"
+                  onchange="App.applyTableFilters()"
+                  class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs
+                         focus:outline-none focus:ring-2 focus:ring-brand/50
+                         focus:border-brand transition">
+            <option value="">All statuses</option>
+          </select>
+          <button onclick="App.clearTableFilters()"
+                  class="shrink-0 rounded-lg border border-slate-300 hover:bg-slate-100
+                         text-slate-500 px-3 py-1.5 text-xs transition">
+            Clear filters
+          </button>
+        </div>
+
         <!-- Results table -->
         <div class="overflow-x-auto rounded-lg border border-slate-200">
           <table class="min-w-full text-sm">
@@ -164,22 +191,23 @@
       <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
         <h2 class="text-base font-semibold text-slate-700 mb-4">Save to PEB</h2>
         <div class="space-y-3">
-          <div>
-            <label class="block text-xs font-medium text-slate-500 mb-1">Design name</label>
-            <input id="save-peb-name" type="text"
-                   placeholder="Auto-filled from active NX part"
-                   class="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2
-                          text-sm focus:outline-none focus:ring-2 focus:ring-brand/50
-                          focus:border-brand transition" />
-          </div>
           <p class="text-xs text-slate-400 leading-relaxed">
-            Reads the active NX part, creates a new design in PEB (auto-assigned ID)
-            and uploads the .prt renamed to the design number.
+            Reads the active NX part, determines the next free design number,
+            creates a new design in PEB and uploads the .prt renamed to that number.
           </p>
+          <label class="flex items-center gap-2 text-xs text-slate-500 cursor-pointer select-none">
+            <input type="checkbox" id="opt-export-jt" class="w-3.5 h-3.5 rounded accent-emerald-600">
+            <span>Export JT file <span class="text-slate-400 font-mono">(Rendering JT)</span></span>
+          </label>
           <button type="button" onclick="App.saveToPEB()"
                   class="w-full rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white
                          py-2 text-sm font-medium transition shadow-sm">
             Save current NX part to PEB
+          </button>
+          <button type="button" onclick="App.saveAsToPEB()"
+                  class="w-full rounded-lg border border-emerald-600 text-emerald-700
+                         hover:bg-emerald-50 py-2 text-sm font-medium transition">
+            Save as new design…
           </button>
         </div>
       </div>
@@ -317,6 +345,28 @@
                 class="rounded-lg bg-red-500 hover:bg-red-600 text-white
                        px-4 py-2 text-sm font-medium transition shadow-sm">
           Delete all files
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Part-selection modal (shown when more than one NX part is open) -->
+  <div id="part-select-modal"
+       class="fixed inset-0 z-50 hidden items-center justify-center bg-black/40 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl shadow-xl border border-slate-200 p-6 max-w-md w-full mx-4">
+      <h3 class="text-base font-semibold text-slate-800 mb-1">Multiple parts open</h3>
+      <p class="text-sm text-slate-500 mb-4 leading-relaxed">
+        Which part do you want to save to PEB?
+      </p>
+      <div id="part-select-list"
+           class="space-y-2 max-h-52 overflow-y-auto mb-5">
+        <!-- Buttons injected by app.js -->
+      </div>
+      <div class="flex justify-end">
+        <button id="part-select-cancel"
+                class="rounded-lg border border-slate-300 hover:bg-slate-100
+                       text-slate-700 px-4 py-2 text-sm font-medium transition">
+          Cancel
         </button>
       </div>
     </div>

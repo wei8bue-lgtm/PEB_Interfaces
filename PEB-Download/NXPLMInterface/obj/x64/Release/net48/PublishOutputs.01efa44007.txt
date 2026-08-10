@@ -1,0 +1,9 @@
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\wwwroot\app.js
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\wwwroot\index.html
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\runtimes\win-x64\native\WebView2Loader.dll
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\NXPLMInterface.dll
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\NXPLMInterface.pdb
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\Microsoft.Web.WebView2.Core.dll
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\Microsoft.Web.WebView2.WinForms.dll
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\Microsoft.Web.WebView2.Wpf.dll
+c:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\publish\Release\net48\Newtonsoft.Json.dll

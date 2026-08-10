@@ -1,44 +1,26 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Security;
 using System.Threading;
 using System.Windows.Forms;
 using NXOpen;
+using NXOpen.MenuBar;
 
 namespace NXPLMInterface
 {
-    // ---------------------------------------------------------------------------
-    // NXStartup
-    // ---------------------------------------------------------------------------
-    // Standard NX Open Add-In entry point.
-    //
-    // Deployment:
-    //   1. Build the project in Release|x64.
-    //   2. Copy NXPLMInterface.dll (+ WebView2Loader.dll + wwwroot\) into
-    //      an NX startup folder that is listed in your
-    //      %UGII_CUSTOM_DIRECTORY_FILE% (udlist.dat / menus/*.men).
-    //   3. NX will call Startup() once when the Add-In is loaded.
-    //
-    // The class name and method signatures are fixed by NX Open – do not rename.
-    // ---------------------------------------------------------------------------
-
     public static class NXStartup
     {
-        // -----------------------------------------------------------------------
-        // Private fields
-        // -----------------------------------------------------------------------
-
         private static NXBrowserForm? _browserForm;
+        private static Session?       _nxSession;
 
-        // Log file next to the add-in DLL
         private static readonly string LogFile =
             Path.Combine(
                 Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!,
                 "NXPLMInterface.log");
 
-        // Temp log written WITHOUT any NX Open dependency.
-        // Confirms the DLL was loaded by the CLR at all.
-        // Check: %TEMP%\NXPLMInterface_init.log
         static NXStartup()
         {
             try
@@ -58,27 +40,24 @@ namespace NXPLMInterface
                 File.AppendAllText(LogFile,
                     $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
             }
-            catch { /* logging must never crash the add-in */ }
+            catch { }
         }
 
         // -----------------------------------------------------------------------
         // NX Open entry points
         // -----------------------------------------------------------------------
 
-        /// <summary>
-        /// Called by NX when the Add-In is loaded (startup or on-demand).
-        /// Signature MUST be: public static int Startup() – no parameters, returns int.
-        /// </summary>
         public static int Startup()
         {
             Log("Startup() called.");
             try
             {
-                Log("Obtaining NX session...");
-                Session nxSession = Session.GetSession();
-                Log($"NX session obtained. ApplicationName={nxSession.ApplicationName}");
+                _nxSession = Session.GetSession();
+                Log($"NX session obtained. ApplicationName={_nxSession.ApplicationName}");
 
-                ShowBrowserForm(nxSession);
+                RegisterMenuAction();
+                ShowBrowserForm(_nxSession);
+                ScheduleAddonEnable();
 
                 Log("Startup() completed successfully.");
             }
@@ -94,38 +73,198 @@ namespace NXPLMInterface
             return 0;
         }
 
-        /// <summary>
-        /// Called by NX when the Add-In is unloaded.
-        /// Return value controls when NX unloads the DLL.
-        ///
-        ///   "AtTermination"  – keep DLL loaded until NX closes (typical for UI add-ins)
-        ///   "Immediately"    – unload right after Startup() returns
-        ///   "Explicitly"     – only unload when the user invokes File > Unload Shared Image
-        /// </summary>
-        public static int GetUnloadOption(string arg)
+        public static int GetUnloadOption(string arg) =>
+            (int)Session.LibraryUnloadOption.AtTermination;
+
+        // -----------------------------------------------------------------------
+        // Ribbon + menu registration
+        // -----------------------------------------------------------------------
+
+        private static bool _menuRegistered = false;
+
+        private const string AddOnName    = "PEB_PLM_INTERFACE";
+        private const string ActionName   = "PEB_PLM_INTERFACE__OPEN_BROWSER";
+
+        private static void RegisterMenuAction()
         {
-            // Keep the add-in (and its WinForms window) alive for the entire NX session.
-            // NX Open LibraryUnloadOption values: Immediately = 0, Explicitly = 1, AtTermination = 2
-            // Change to Session.LibraryUnloadOption.Immediately for one-shot utilities.
-            return (int)Session.LibraryUnloadOption.AtTermination;
+            if (_menuRegistered) return;
+            _menuRegistered = true;
+            try
+            {
+                var menuMgr     = NXOpen.UI.GetUI().MenuBarManager;
+                var assemblyDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!;
+
+                // Try RTB file first (ribbon tab), fall back to GRB (ribbon group).
+                var rtbFile    = Path.Combine(assemblyDir, "plm_interface.rtb");
+                var grbFile    = Path.Combine(assemblyDir, "plm_interface.grb");
+                var ribbonFile = File.Exists(rtbFile) ? rtbFile : grbFile;
+                Log($"Ribbon file: {ribbonFile} (exists={File.Exists(ribbonFile)})");
+
+                if (!File.Exists(ribbonFile)) { Log("WARNING: no ribbon file found"); return; }
+
+                var props = menuMgr.NewAddOnProperties();
+                props.SaveToggleState(true);
+                props.SetTabActiveOnToggle(true);
+
+                menuMgr.RegisterAddOn(
+                    AddOnName,
+                    new[] { "UG_APP_NOPART", "UG_APP_GATEWAY" },
+                    appName => { Log($"[AddOn] initialize: '{appName}'"); },
+                    appName => { Log($"[AddOn] enter: '{appName}'"); },
+                    appName => { Log($"[AddOn] exit: '{appName}'"); },
+                    toggle  => { Log($"[AddOn] toggle: {toggle}"); },
+                    props);
+                menuMgr.RegisterAddOnRibbonFile(AddOnName, ribbonFile);
+
+                // AddMenuAction must be called directly from Startup() (same pattern as
+                // the NX MenuBarCSharpApp sample: RegisterApplication then AddMenuAction
+                // immediately, NOT deferred to initializeCallback). The action name uses
+                // the AppName__actionName convention so NX scopes it correctly.
+                menuMgr.AddMenuAction(ActionName,
+                    new MenuBarManager.ActionCallback(buttonEvent =>
+                    {
+                        Log($"AddMenuAction: {ActionName} invoked.");
+                        try { ShowBrowserForm(_nxSession!); }
+                        catch (Exception ex) { Log($"AddMenuAction cb: {ex.Message}"); }
+                        return MenuBarManager.CallbackStatus.Continue;
+                    }));
+                Log($"AddMenuAction '{ActionName}' registered.");
+
+                // Native UFMb as belt-and-suspenders (same action name).
+                TryRegisterUFMbNative();
+
+                Log("RegisterAddOn + RegisterAddOnRibbonFile done.");
+
+                menuMgr.RegisterApplicationSwitchCallback((appId, reason) =>
+                    Log($"App switch: '{appId}', {reason}"));
+            }
+            catch (Exception ex)
+            {
+                Log($"RegisterMenuAction error: {ex.Message}");
+            }
         }
 
         // -----------------------------------------------------------------------
-        // Private helpers
+        // Deferred add-on enable — fires after NX finishes initializing.
+        // On the first run this enables our add-on and saves the state;
+        // on subsequent runs NX loads the saved "on" state automatically.
         // -----------------------------------------------------------------------
 
-        /// <summary>
-        /// Creates and shows the <see cref="NXBrowserForm"/> on the UI thread.
-        /// WinForms requires all UI work to happen on an STA thread.
-        /// NX itself is STA, so no extra marshalling is needed here.
-        /// </summary>
+        // -----------------------------------------------------------------------
+        // Direct native P/Invoke to UF_MB_add_actions in libugopenint.dll.
+        // The NXOpen.UF managed wrapper (UFMb.AddActions) crashes with an
+        // AccessViolationException because its struct layout is wrong for x64.
+        // The native layout is exactly 3 IntPtrs (24 bytes): name ptr, cb ptr, data ptr.
+        // The array must be null-terminated (last entry = all zeros).
+        // -----------------------------------------------------------------------
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeUFMbAction
+        {
+            public IntPtr name; // char* ANSI action name
+            public IntPtr cb;   // callback function pointer
+            public IntPtr data; // client data (void*)
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NativeUFMbCbDelegate(IntPtr w, IntPtr clientData, IntPtr button);
+
+        [DllImport("libugopenint.dll", CallingConvention = CallingConvention.Cdecl,
+                   EntryPoint = "UF_MB_add_actions")]
+        private static extern void UF_MB_add_actions(
+            [In, MarshalAs(UnmanagedType.LPArray)] NativeUFMbAction[] actions);
+
+        private static NativeUFMbCbDelegate? _nativeUFMbCb;
+        private static IntPtr _nativeUFMbNamePtr = IntPtr.Zero;
+
+        private static bool _addonEnabled = false;
+
+        private static void ScheduleAddonEnable()
+        {
+            var timer = new System.Windows.Forms.Timer { Interval = 3000 };
+            timer.Tick += (_, __) =>
+            {
+                timer.Stop();
+                timer.Dispose();
+                if (_addonEnabled) return;
+                _addonEnabled = true;
+
+                // 1. Enable add-on toggle.
+                try
+                {
+                    var menuMgr = NXOpen.UI.GetUI().MenuBarManager;
+                    bool current = menuMgr.GetAddOnToggleButton("PEB_PLM_INTERFACE");
+                    Log($"GetAddOnToggleButton = {current}");
+                    if (!current)
+                    {
+                        menuMgr.SetAddOnToggleButton("PEB_PLM_INTERFACE", true);
+                        Log("SetAddOnToggleButton(true) done — add-on enabled.");
+                    }
+                    else
+                    {
+                        Log("Add-on already enabled (saved state).");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log($"SetAddOnToggleButton: {ex.Message}");
+                }
+
+                // UFMb action already registered in RegisterMenuAction() at startup.
+            };
+            timer.Start();
+            Log("Add-on enable scheduled in 3 s.");
+        }
+
+        [HandleProcessCorruptedStateExceptions]
+        [SecurityCritical]
+        private static void TryRegisterUFMbNative()
+        {
+            if (_nativeUFMbCb != null) { Log("UFMb already registered."); return; }
+            try
+            {
+                // Keep the delegate and name pointer alive for the entire NX session.
+                _nativeUFMbCb = new NativeUFMbCbDelegate((w, data, btn) =>
+                {
+                    Log("Native UFMb: PLM_OPEN_BROWSER clicked.");
+                    try { ShowBrowserForm(_nxSession!); }
+                    catch (Exception ex) { Log($"Native UFMb cb: {ex.Message}"); }
+                    return 0; // CbContinue
+                });
+
+                _nativeUFMbNamePtr = Marshal.StringToHGlobalAnsi(ActionName);
+                var cbPtr          = Marshal.GetFunctionPointerForDelegate(_nativeUFMbCb);
+
+                // Null-terminated action table (last entry all zeros).
+                var actions = new NativeUFMbAction[]
+                {
+                    new NativeUFMbAction { name = _nativeUFMbNamePtr, cb = cbPtr, data = IntPtr.Zero },
+                    new NativeUFMbAction { name = IntPtr.Zero,        cb = IntPtr.Zero, data = IntPtr.Zero }
+                };
+
+                UF_MB_add_actions(actions);
+                Log("UF_MB_add_actions (native) OK.");
+            }
+            catch (Exception ex)
+            {
+                Log($"UF_MB_add_actions native failed: {ex.GetType().Name}: {ex.Message}");
+                if (_nativeUFMbNamePtr != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(_nativeUFMbNamePtr);
+                    _nativeUFMbNamePtr = IntPtr.Zero;
+                }
+                _nativeUFMbCb = null;
+            }
+        }
+
+        // -----------------------------------------------------------------------
+        // Browser form
+        // -----------------------------------------------------------------------
+
         private static void ShowBrowserForm(Session nxSession)
         {
             Log("ShowBrowserForm() called.");
 
-            // Install WinForms SynchronizationContext early so that any
-            // async/await code in child controls posts continuations back to
-            // this thread (NX main UI thread) instead of a ThreadPool thread.
             if (SynchronizationContext.Current == null)
             {
                 SynchronizationContext.SetSynchronizationContext(
@@ -133,7 +272,6 @@ namespace NXPLMInterface
                 Log("WindowsFormsSynchronizationContext installed.");
             }
 
-            // EnableVisualStyles must be called before any handle is created.
             Application.EnableVisualStyles();
 
             if (_browserForm != null && !_browserForm.IsDisposed)
@@ -144,7 +282,6 @@ namespace NXPLMInterface
             }
 
             _browserForm = new NXBrowserForm(nxSession);
-
             _browserForm.FormClosed += (s, e) =>
             {
                 Log("PLM Interface window closed.");
@@ -152,18 +289,11 @@ namespace NXPLMInterface
             };
 
             _browserForm.Show();
-            var wwwRoot = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "wwwroot");
+            var wwwRoot = Path.Combine(
+                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)!, "wwwroot");
             Log("PLM Interface window shown. WwwRoot: " + wwwRoot);
         }
     }
-
-    // ---------------------------------------------------------------------------
-    // StandaloneEntry  (for debugging outside of NX)
-    // ---------------------------------------------------------------------------
-    // Allows running the project directly (OutputType = WinExe) by setting the
-    // <OutputType> in the .csproj to WinExe and calling StandaloneEntry.Run().
-    // Comment out or remove this class before deploying as an NX Add-In.
-    // ---------------------------------------------------------------------------
 
     internal static class StandaloneEntry
     {
@@ -172,10 +302,6 @@ namespace NXPLMInterface
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-
-            Console.WriteLine("[Standalone] Starting PLM Interface in standalone mode (no NX session).");
-
-            // Pass null as session – PLMBridge will use dummy/demo data
             using var form = new NXBrowserForm(nxSession: null);
             Application.Run(form);
         }

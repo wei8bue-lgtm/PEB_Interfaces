@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("NXPLMInterface")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+66bd226ef78b96de94e0c5aad862bfe46b496199")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+2832fbae9291eea1c267ed379889714ed0d95af2")]
 [assembly: System.Reflection.AssemblyProductAttribute("NXPLMInterface")]
 [assembly: System.Reflection.AssemblyTitleAttribute("NXPLMInterface")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

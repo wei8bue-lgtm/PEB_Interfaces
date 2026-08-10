@@ -1,9 +1,3 @@
-C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.csproj.AssemblyReference.cache
-C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.GeneratedMSBuildEditorConfig.editorconfig
-C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.AssemblyInfoInputs.cache
-C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.AssemblyInfo.cs
-C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.csproj.CoreCompileInputs.cache
-C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.sourcelink.json
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\bin\x64\Release\net48\wwwroot\app.js
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\bin\x64\Release\net48\wwwroot\index.html
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\bin\x64\Release\net48\runtimes\win-x64\native\WebView2Loader.dll
@@ -13,6 +7,12 @@ C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\bin\x64\Release\net48\Mic
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\bin\x64\Release\net48\Microsoft.Web.WebView2.WinForms.dll
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\bin\x64\Release\net48\Microsoft.Web.WebView2.Wpf.dll
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\bin\x64\Release\net48\Newtonsoft.Json.dll
+C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.csproj.AssemblyReference.cache
+C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.GeneratedMSBuildEditorConfig.editorconfig
+C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.AssemblyInfoInputs.cache
+C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.AssemblyInfo.cs
+C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.csproj.CoreCompileInputs.cache
+C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.sourcelink.json
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInt.16FCE204.Up2Date
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.dll
 C:\git_repo\peb_interfaces\PEB-Download\NXPLMInterface\obj\x64\Release\net48\NXPLMInterface.pdb

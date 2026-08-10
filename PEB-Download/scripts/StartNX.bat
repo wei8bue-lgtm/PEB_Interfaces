@@ -23,6 +23,7 @@ set UGII_CUSTOM_DIRECTORY_FILE=%ADDIN_DIR%\..\udlist.dat
 
 REM -- Mechanismus 2 -------------------------------------------
 set UGII_USER_DIR=%ADDIN_DIR%
+set UGII_STARTUP_DIR=%UGII_USER_DIR%
 
 REM -- Mechanismus 3 (direkte DLL-Angabe, NX Open Programmer's Guide) --
 set USER_STARTUP=%ADDIN_DIR%\startup\NXPLMInterface.dll

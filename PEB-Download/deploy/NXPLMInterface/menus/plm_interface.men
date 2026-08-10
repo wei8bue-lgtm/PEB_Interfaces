@@ -1,0 +1,21 @@
+VERSION 120
+!
+! plm_interface.men  (menus\ = klassische Pull-Down-Menü-Datei)
+! Fügt dem NX-Tools-Menü (UG_TOOLBOX) einen Eintrag hinzu.
+! Diese Datei liegt in menus\, damit der EDIT-Befehl vom NX-Startup-Scan
+! verarbeitet wird (in application\ werden EDIT-Direktiven ignoriert).
+!
+
+EDIT UG_GATEWAY_MAIN_MENUBAR
+
+MENU UG_TOOLBOX
+
+    SEPARATOR
+
+    BUTTON PLM_OPEN_BROWSER
+    LABEL PEB PLM Interface...
+    MESSAGE PEB PLM Interface oeffnen / in den Vordergrund bringen
+    BITMAP nx_information_16
+    ACTIONS STANDARD
+
+END_OF_MENU

@@ -166,14 +166,74 @@ function askCacheOrPEB(fileName) {
   });
 }
 
+/**
+ * Shows the part-selection modal and returns a Promise that resolves to the
+ * selected part object { fileName, fullPath }, or null if the user cancels.
+ * @param {{ fileName: string, fullPath: string }[]} parts
+ */
+function askSelectPart(parts) {
+  return new Promise((resolve) => {
+    const modal      = document.getElementById('part-select-modal');
+    const listEl     = document.getElementById('part-select-list');
+    const btnCancel  = document.getElementById('part-select-cancel');
+    if (!modal) { resolve(null); return; }
+
+    // Build one button per part
+    listEl.innerHTML = parts.map((p, i) => `
+      <button data-idx="${i}"
+              class="w-full text-left rounded-lg border border-slate-200 hover:border-brand
+                     hover:bg-brand-light/40 px-4 py-3 transition group">
+        <div class="text-sm font-semibold text-slate-800 group-hover:text-brand-dark">
+          ${p.fileName}
+        </div>
+        <div class="text-xs text-slate-400 mt-0.5 font-mono truncate">${p.fullPath}</div>
+      </button>
+    `).join('');
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+
+    const done = (result) => {
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      listEl.innerHTML = '';
+      btnCancel.onclick = null;
+      resolve(result);
+    };
+
+    listEl.addEventListener('click', function onPick(e) {
+      const btn = e.target.closest('button[data-idx]');
+      if (!btn) return;
+      listEl.removeEventListener('click', onPick);
+      done(parts[parseInt(btn.dataset.idx, 10)]);
+    }, { once: false });
+
+    btnCancel.onclick = () => done(null);
+  });
+}
+
+/**
+ * Returns true when the revision may be edited (i.e. "Working" or equivalent).
+ * Any other status (Released, Locked, Obsolete, …) is considered read-only.
+ */
+function isWritableStatus(status) {
+  const n = (status ?? '').toLowerCase().trim();
+  return ['working', 'in arbeit', 'in work', 'in progress', 'draft', 'open', 'new'].includes(n);
+}
+
 /** Returns the status badge HTML for a given status string. */
 function statusBadge(status) {
-  const map = {
-    'Freigegeben': 'bg-green-100 text-green-700',
-    'In Arbeit':   'bg-yellow-100 text-yellow-700',
-    'Gesperrt':    'bg-red-100 text-red-700'
-  };
-  const cls = map[status] ?? 'bg-slate-100 text-slate-600';
+  if (!status) return '<span class="text-slate-300 text-xs">—</span>';
+  const n = status.toLowerCase().trim();
+  let cls;
+  if (['released', 'freigegeben', 'approved', 'active', 'released to production'].includes(n))
+    cls = 'bg-green-100 text-green-700';
+  else if (['working', 'in arbeit', 'in work', 'in progress', 'draft', 'open', 'new'].includes(n))
+    cls = 'bg-yellow-100 text-yellow-700';
+  else if (['locked', 'gesperrt', 'obsolete', 'cancelled', 'rejected', 'frozen', 'archived'].includes(n))
+    cls = 'bg-red-100 text-red-700';
+  else
+    cls = 'bg-slate-100 text-slate-600';
   return `<span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium ${cls}">${status}</span>`;
 }
 
@@ -225,37 +285,42 @@ const App = (() => {
 
   // ---- Table rendering -----------------------------------------------------
 
-  /**
-   * Special sentinel: null = initial state (no search yet),
-   *                   []   = search returned no results.
-   */
-  function _renderTable(parts) {
-    const tbody    = document.getElementById('parts-table-body');
-    const countEl  = document.getElementById('row-count');
+  // Full unfiltered search result; null = no search yet
+  let _allRows = null;
+
+  function _clearFilterInputs() {
+    ['filter-name', 'filter-material'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    const sel = document.getElementById('filter-status');
+    if (sel) sel.value = '';
+  }
+
+  function _populateStatusFilter(rows) {
+    const sel = document.getElementById('filter-status');
+    if (!sel) return;
+    const statuses = [...new Set(rows.map(r => (r.status ?? '').trim()).filter(Boolean))].sort();
+    sel.innerHTML = '<option value="">All statuses</option>' +
+      statuses.map(s => `<option value="${s}">${s}</option>`).join('');
+  }
+
+  function _renderFiltered(rows) {
+    const tbody   = document.getElementById('parts-table-body');
+    const countEl = document.getElementById('row-count');
     if (!tbody) return;
 
-    if (parts === null) {
-      // Initial / cleared state
-      tbody.innerHTML =
-        `<tr><td colspan="6"
-               class="px-4 py-10 text-center text-sm text-slate-400">
-           Enter a Design ID and start the search.
-         </td></tr>`;
-      if (countEl) countEl.textContent = '';
-      return;
-    }
-
-    if (parts.length === 0) {
+    if (rows.length === 0) {
       tbody.innerHTML =
         `<tr><td colspan="6"
                class="px-4 py-8 text-center text-sm text-slate-400">
-           No design found.
+           No design matched the active filters.
          </td></tr>`;
       if (countEl) countEl.textContent = '0 results';
       return;
     }
 
-    tbody.innerHTML = parts.map(part => `
+    tbody.innerHTML = rows.map(part => `
       <tr class="hover:bg-brand-light/40 cursor-default" data-id="${part.id}">
         <td class="px-4 py-3 font-mono text-sm font-semibold text-slate-700">
           ${part.id}
@@ -266,7 +331,7 @@ const App = (() => {
         <td class="px-4 py-3">${statusBadge(part.status)}</td>
         <td class="px-4 py-3 text-center">
           <button
-            onclick="App.openInNX('${part.id}', '${part.revisionApiId}')"
+            onclick="App.openInNX('${part.id}', '${part.revisionApiId}', '${(part.status ?? '').replace(/'/g, '')}', '${(part.revision ?? '').replace(/'/g, '')}')"
             class="rounded-lg bg-brand hover:bg-brand-dark text-white
                    px-3 py-1.5 text-xs font-medium transition shadow-sm
                    disabled:opacity-50 disabled:cursor-not-allowed">
@@ -276,10 +341,96 @@ const App = (() => {
       </tr>
     `).join('');
 
-    if (countEl) countEl.textContent = `${parts.length} result${parts.length !== 1 ? 's' : ''}`;
+    if (countEl) countEl.textContent = `${rows.length} result${rows.length !== 1 ? 's' : ''}`;
+  }
+
+  /**
+   * Special sentinel: null = initial state (no search yet),
+   *                   []   = search returned no results.
+   */
+  function _renderTable(parts) {
+    const filtersEl = document.getElementById('table-filters');
+    const tbody     = document.getElementById('parts-table-body');
+    const countEl   = document.getElementById('row-count');
+
+    if (parts === null) {
+      _allRows = null;
+      if (filtersEl) filtersEl.classList.add('hidden');
+      _clearFilterInputs();
+      if (tbody) tbody.innerHTML =
+        `<tr><td colspan="6"
+               class="px-4 py-10 text-center text-sm text-slate-400">
+           Enter a Design ID and start the search.
+         </td></tr>`;
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+
+    if (parts.length === 0) {
+      _allRows = null;
+      if (filtersEl) filtersEl.classList.add('hidden');
+      _clearFilterInputs();
+      if (tbody) tbody.innerHTML =
+        `<tr><td colspan="6"
+               class="px-4 py-8 text-center text-sm text-slate-400">
+           No design found.
+         </td></tr>`;
+      if (countEl) countEl.textContent = '0 results';
+      return;
+    }
+
+    _allRows = parts;
+    if (filtersEl) filtersEl.classList.remove('hidden');
+    _populateStatusFilter(parts);
+    _renderFiltered(parts);
+  }
+
+  function applyTableFilters() {
+    if (!_allRows) return;
+    const name     = (document.getElementById('filter-name')?.value     ?? '').toLowerCase().trim();
+    const material = (document.getElementById('filter-material')?.value ?? '').toLowerCase().trim();
+    const status   = (document.getElementById('filter-status')?.value   ?? '').trim();
+    const filtered = _allRows.filter(r =>
+      (!name     || (r.description ?? '').toLowerCase().includes(name)) &&
+      (!material || (r.material    ?? '').toLowerCase().includes(material)) &&
+      (!status   || (r.status      ?? '').trim() === status)
+    );
+    _renderFiltered(filtered);
+  }
+
+  function clearTableFilters() {
+    _clearFilterInputs();
+    if (_allRows) _renderFiltered(_allRows);
   }
 
   // ---- PEB API search -------------------------------------------------------
+
+  /**
+   * Returns the DESIGN_NX datasets for a given revision.
+   * Uses embedded datasets when already present (avoids an extra round-trip).
+   * Falls back to GET .../datasets if not embedded.
+   * Returns [] on error or when no DESIGN_NX dataset exists.
+   */
+  async function _fetchRevisionNxDatasets(dId, revId, embeddedDatasets) {
+    let datasets = Array.isArray(embeddedDatasets) ? embeddedDatasets : null;
+    if (!datasets) {
+      try {
+        const resp = await fetch(
+          `${API_BASE}/api/v1/designs/${encodeURIComponent(dId)}/revisions/${encodeURIComponent(revId)}/datasets`,
+          { credentials: 'include', headers: { 'Accept': 'application/json' } });
+        if (!resp.ok) return [];
+        const data = await resp.json();
+        datasets = Array.isArray(data) ? data : (data.content ?? data.datasets ?? data.data ?? []);
+      } catch {
+        return [];
+      }
+    }
+    return datasets.filter(d => {
+      const cat  = (d.categoryKey ?? d.category ?? '').toUpperCase();
+      const name = (d.fileName ?? d.name ?? '').toLowerCase();
+      return cat === 'DESIGN_NX' || name.endsWith('.prt');
+    });
+  }
 
   /**
    * Searches the PEB database via direct fetch() (credentials: 'include').
@@ -287,13 +438,101 @@ const App = (() => {
    * then reuses the JSESSIONID session cookie).
    * CORS is bypassed via --disable-web-security in the WebView2 browser args.
    */
-  async function _searchFromApi(designId) {
+  /** Builds a case-insensitive tester from a plain or wildcard string. */
+  function _makeTermMatcher(query) {
+    if (query.includes('*')) {
+      const re = new RegExp(
+        '^' + query.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i');
+      return s => re.test(s ?? '');
+    }
+    const lq = query.toLowerCase();
+    return s => (s ?? '').toLowerCase().includes(lq);
+  }
+
+  async function _searchFromApi(query) {
     const opts = {
       credentials: 'include',
       headers: { 'Accept': 'application/json' }
     };
 
-    // -- Wildcard search: use list/search endpoint + client-side filter -------
+    // Route: DS ID pattern → existing paths; anything else → name/material search.
+    const isDesignId = /^DS[\dA-Z*?]*$/i.test(query);
+
+    // -- Name / Material search -----------------------------------------------
+    if (!isDesignId) {
+      const matches = _makeTermMatcher(query);
+      // The API's ?search= param only matches Design IDs, not names or materials.
+      // Fetch all designs with a high limit and rely on client-side filtering.
+      let rawDesigns;
+      try {
+        const resp = await fetch(
+          `${API_BASE}/api/v1/designs?limit=1000`, opts);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        rawDesigns = Array.isArray(data) ? data : (data.content ?? data.designs ?? data.data ?? []);
+      } catch (err) {
+        log(`Name/material search error: ${err.message}`, 'error');
+        _renderTable([]);
+        return;
+      }
+
+      if (rawDesigns.length === 0) {
+        _renderTable([]);
+        log(`No designs found.`, 'warn');
+        return;
+      }
+
+      const allRows = [];
+      await Promise.all(rawDesigns.map(async d => {
+        const dId   = d.id ?? d.designId ?? '';
+        const dName = d.name ?? d.description ?? dId;
+        let revisions = [];
+        try {
+          const rResp = await fetch(
+            `${API_BASE}/api/v1/designs/${encodeURIComponent(dId)}/revisions`, opts);
+          if (rResp.ok) {
+            const rData = await rResp.json();
+            revisions = Array.isArray(rData)
+              ? rData : (rData.content ?? rData.revisions ?? rData.data ?? []);
+          }
+        } catch { /* skip */ }
+
+        await Promise.all(revisions.map(async rev => {
+          const revId    = String(rev.id ?? rev.revisionId ?? rev.revision ?? '');
+          const material = rev.material ?? rev.materialName ?? rev.materialDescription ?? '';
+          if (!revId) return;
+
+          // Require DESIGN_NX dataset
+          const nxDs = await _fetchRevisionNxDatasets(dId, revId, rev.datasets);
+          if (nxDs.length === 0) return;
+
+          // Keep row only if name OR material matches the search term
+          if (!matches(dName) && !matches(dId) && !matches(material)) return;
+
+          allRows.push({
+            id:            dId,
+            description:   dName,
+            revision:      String(rev.revision ?? rev.revisionId ?? rev.version ?? rev.id ?? ''),
+            revisionApiId: revId,
+            material,
+            status:        rev.releaseStatus ?? rev.statusDisplay ?? rev.status ?? rev.state ?? rev.workflowState ?? '',
+          });
+        }));
+      }));
+
+      if (allRows.length === 0) {
+        _renderTable([]);
+        log(`No NX revisions matched name/material "${query}".`, 'warn');
+        return;
+      }
+      _renderTable(allRows);
+      log(`${allRows.length} NX revision(s) matching name/material "${query}".`, 'success');
+      return;
+    }
+
+    const designId = query;
+
+    // -- DS ID wildcard search ------------------------------------------------
     if (designId.includes('*')) {
       // Build a regex from the wildcard pattern so results are filtered precisely
       // e.g. "DS0000001*" → /^DS0000001.*$/i  (does NOT match "DS00000001")
@@ -339,31 +578,32 @@ const App = (() => {
           }
         } catch { /* skip – show design row without revision */ }
 
+        // Only include revisions that have at least one DESIGN_NX dataset.
         if (revisions.length > 0) {
-          revisions.forEach(rev => {
+          await Promise.all(revisions.map(async rev => {
+            const revId = String(rev.id ?? rev.revisionId ?? rev.revision ?? '');
+            if (!revId) return;
+            const nxDs = await _fetchRevisionNxDatasets(dId, revId, rev.datasets);
+            if (nxDs.length === 0) return;
             allRows.push({
               id:            dId,
               description:   dName,
               revision:      String(rev.revision ?? rev.revisionId ?? rev.version ?? rev.id ?? ''),
-              revisionApiId: String(rev.id ?? rev.revisionId ?? rev.revision ?? ''),
+              revisionApiId: revId,
               material:      rev.material ?? rev.materialName ?? rev.materialDescription ?? '',
-              status:        rev.status ?? rev.state ?? rev.workflowState ?? '',
+              status:        rev.releaseStatus ?? rev.statusDisplay ?? rev.status ?? rev.state ?? rev.workflowState ?? '',
             });
-          });
-        } else {
-          allRows.push({
-            id:            dId,
-            description:   dName,
-            revision:      String(d.revision ?? d.currentRevision ?? ''),
-            revisionApiId: '',
-            material:      d.material ?? '',
-            status:        d.status ?? d.state ?? '',
-          });
+          }));
         }
       }));
 
+      if (allRows.length === 0) {
+        _renderTable([]);
+        log(`No revisions with NX datasets (DESIGN_NX) matched "${designId}".`, 'warn');
+        return;
+      }
       _renderTable(allRows);
-      log(`${allRows.length} revision(s) across ${designs.length} design(s) for "${designId}".`, 'success');
+      log(`${allRows.length} NX revision(s) across ${designs.length} design(s) for "${designId}".`, 'success');
       return;
     }
 
@@ -413,18 +653,29 @@ const App = (() => {
       return;
     }
 
-    // -- 3. Map to table format -------------------------------------------
-    const rows = revisions.map(rev => ({
-      id:            design.id ?? design.designId ?? designId,
-      description:   designName,
-      revision:      String(rev.revision ?? rev.revisionId ?? rev.version ?? rev.id ?? ''),
-      revisionApiId: String(rev.id ?? rev.revisionId ?? rev.revision ?? ''),
-      material:      rev.material ?? rev.materialName ?? rev.materialDescription ?? '',
-      status:        rev.status ?? rev.state ?? rev.workflowState ?? '',
-    }));
+    // -- 3. Filter revisions to those with DESIGN_NX datasets & map to table
+    const rows = [];
+    for (const rev of revisions) {
+      const revId = String(rev.revisionId ?? rev.id ?? '');
+      const nxDs  = await _fetchRevisionNxDatasets(designId, revId, rev.datasets);
+      if (nxDs.length === 0) continue;
+      rows.push({
+        id:            design.id ?? design.designId ?? designId,
+        description:   designName,
+        revision:      String(rev.revision ?? rev.revisionId ?? rev.version ?? rev.id ?? ''),
+        revisionApiId: revId,
+        material:      rev.material ?? rev.materialName ?? rev.materialDescription ?? '',
+        status:        rev.releaseStatus ?? rev.statusDisplay ?? rev.status ?? rev.state ?? rev.workflowState ?? '',
+      });
+    }
 
+    if (rows.length === 0) {
+      _renderTable([]);
+      log(`Design "${designId}" has no revisions with NX datasets (DESIGN_NX).`, 'warn');
+      return;
+    }
     _renderTable(rows);
-    log(`${rows.length} revision(s) for "${designId}" loaded.`, 'success');
+    log(`${rows.length} NX revision(s) for "${designId}" loaded.`, 'success');
   }
 
   // ---- Assembly helpers ---------------------------------------------------
@@ -433,24 +684,27 @@ const App = (() => {
    * Downloads a single component's .prt to cache (skips if already cached).
    * Returns the local path, or null if no .prt dataset found / download failed.
    */
-  async function _downloadPrtToCache(bridge, designId, revisionId) {
+  async function _downloadPrtToCache(bridge, designId, revisionId, revisionStr = '') {
     const opts = { credentials: 'include', headers: { 'Accept': 'application/json' } };
 
-    // Get datasets  (API: GET /api/v1/datasets?revisionId=<num>&revisionType=DESIGN)
+    // Get datasets via revisions endpoint (datasets are embedded in revision objects)
     let prtDataset = null;
     try {
-      const dsUrl = `${API_BASE}/api/v1/datasets?revisionId=${encodeURIComponent(revisionId)}&revisionType=DESIGN`;
+      const dsUrl = `${API_BASE}/api/v1/designs/${encodeURIComponent(designId)}/revisions/${encodeURIComponent(revisionId)}/datasets`;
       const resp = await fetch(dsUrl, opts);
       if (resp.ok) {
         const data = await resp.json();
         const datasets = Array.isArray(data)
           ? data : (data.content ?? data.datasets ?? data.data ?? []);
-        const prtList = datasets.filter(d =>
-          (d.fileName ?? d.name ?? '').toLowerCase().endsWith('.prt'));
-        // Always use the most recently uploaded dataset
+        // Prefer DESIGN_NX category; pick newest
+        const prtList = datasets.filter(d => {
+          const cat  = (d.categoryKey ?? d.category ?? '').toUpperCase();
+          const name = (d.fileName ?? d.name ?? '').toLowerCase();
+          return (cat === 'DESIGN_NX' || cat.includes('NX')) && name.endsWith('.prt');
+        });
         prtList.sort((a, b) => {
-          const ta = new Date(a.createdAt ?? a.created ?? a.uploadDate ?? 0).getTime();
-          const tb = new Date(b.createdAt ?? b.created ?? b.uploadDate ?? 0).getTime();
+          const ta = new Date(a.createdDate ?? a.createdAt ?? a.created ?? 0).getTime();
+          const tb = new Date(b.createdDate ?? b.createdAt ?? b.created ?? 0).getTime();
           return tb - ta; // descending → newest first
         });
         prtDataset = prtList[0] ?? null;
@@ -464,7 +718,10 @@ const App = (() => {
     }
     if (!prtDataset) return null;
 
-    const fileName = prtDataset.fileName ?? prtDataset.name ?? `${designId}.prt`;
+    // Local filename: {ID}_{revision}.prt to avoid collisions between revisions
+    const fileName = revisionStr
+      ? `${designId}_${revisionStr}.prt`
+      : (prtDataset.fileName ?? prtDataset.name ?? `${designId}.prt`);
 
     // Cache hit?
     try {
@@ -571,7 +828,7 @@ const App = (() => {
       // Guard BEFORE _downloadPrtToCache to avoid redundant cache/network calls
       const childKey = `${cDesignId}@${cRevId}`;
       if (visited.has(childKey)) continue;
-      await _downloadPrtToCache(bridge, cDesignId, String(cRevId));
+      await _downloadPrtToCache(bridge, cDesignId, String(cRevId), String(child.revision ?? ''));
       // Skip recursion if API already tells us this node has no children
       if (child.isLeaf === true || child.childCount === 0) continue;
       await _downloadAssemblyTree(bridge, cDesignId, String(cRevId), visited, depth + 1);
@@ -582,8 +839,73 @@ const App = (() => {
 
   /**
    * Opens a CAD file in NX via the PLMBridge host object.
+   * @param {string} status   - releaseStatus of the revision; non-Working → read-only
+   * @param {string} revision - display revision string (e.g. "01"); used for local filename
    */
-  async function openInNX(designId, revisionApiId) {
+  /**
+   * Fetches the PEB design and writes its attributes into the currently open
+   * NX part (category "PEB Interface").  Non-blocking – logs warnings on error.
+   */
+  async function _writePEBAttributesToNX(bridge, designId) {
+    const opts = { credentials: 'include', headers: { Accept: 'application/json' } };
+    try {
+      const resp = await fetch(
+        `${API_BASE}/api/v1/designs/${encodeURIComponent(designId)}`, opts);
+      if (!resp.ok) {
+        log(`PEB-Attribute: GET design fehlgeschlagen (HTTP ${resp.status})`, 'warn');
+        return;
+      }
+      const raw = await resp.json();
+      const design = raw.design ?? raw;
+      log(`PEB department = "${design.department ?? '(leer/nicht vorhanden)'}"  |  name = "${design.name ?? ''}"`);
+
+      const dept = (design.department ?? '').trim();
+      if (dept) {
+        const result = await bridge.SetPEBDepartment(dept);
+        if ((result ?? '').startsWith('OK')) {
+          log(`NX-Attribut PEB_Department = "${dept}" gesetzt (${result}).`, 'success');
+        } else {
+          log(`PEB_Department: ${result}`, 'warn');
+        }
+      } else {
+        log('PEB_Department: kein Department-Wert in PEB vorhanden.', 'warn');
+      }
+    } catch (err) {
+      log(`PEB-Attribute konnten nicht geschrieben werden: ${err}`, 'warn');
+    }
+  }
+
+  async function _checkMaterialMatch(bridge, designId, revisionApiId) {
+    const row = (_allRows ?? []).find(r => r.id === designId && r.revisionApiId === revisionApiId);
+    const pebMaterial = (row?.material ?? '').trim();
+    if (!pebMaterial) return;
+    try {
+      const nxMaterial = ((await bridge.GetMaterialAttribute()) ?? '').trim();
+      log(`Material-Check: NX="${nxMaterial}" | PEB="${pebMaterial}"`);
+      if (!nxMaterial) {
+        const msg = `Material in NX nicht gefunden. PEB erwartet "${pebMaterial}".`;
+        log(msg, 'warn');
+        showToast(msg, 'warn', 10000);
+      } else {
+        const nx = nxMaterial.toLowerCase();
+        const peb = pebMaterial.toLowerCase();
+        // Flexible match: exact, or one value is a leading prefix of the other.
+        // Handles the common case where NX stores "S235JR" while PEB has "S235JR (Baustahl)".
+        const isMatch = nx === peb || peb.startsWith(nx + ' ') || nx.startsWith(peb + ' ');
+        if (!isMatch) {
+          const msg = `Material-Abweichung: NX="${nxMaterial}" | PEB="${pebMaterial}"`;
+          log(msg, 'warn');
+          showToast(msg, 'warn', 10000);
+        } else {
+          log(`Material OK: "${nxMaterial}"`, 'success');
+        }
+      }
+    } catch (err) {
+      log(`Material-Check fehlgeschlagen: ${err}`, 'warn');
+    }
+  }
+
+  async function openInNX(designId, revisionApiId, status, revision = '') {
     const opts = { credentials: 'include', headers: { 'Accept': 'application/json' } };
     let prtDataset = null;
 
@@ -600,14 +922,16 @@ const App = (() => {
           const datasets = Array.isArray(data)
             ? data
             : (data.content ?? data.datasets ?? data.data ?? []);
+          // Require DESIGN_NX category; pick newest if multiple
           const prtList = datasets.filter(d => {
+            const cat  = (d.categoryKey ?? d.category ?? '').toUpperCase();
             const name = (d.fileName ?? d.name ?? d.file ?? d.originalFileName ?? '').toLowerCase();
-            return name.endsWith('.prt');
+            return (cat === 'DESIGN_NX' || cat.includes('NX')) && name.endsWith('.prt');
           });
           // Always use the most recently uploaded dataset
           prtList.sort((a, b) => {
-            const ta = new Date(a.createdAt ?? a.created ?? a.uploadDate ?? 0).getTime();
-            const tb = new Date(b.createdAt ?? b.created ?? b.uploadDate ?? 0).getTime();
+            const ta = new Date(a.createdDate ?? a.createdAt ?? a.created ?? 0).getTime();
+            const tb = new Date(b.createdDate ?? b.createdAt ?? b.created ?? 0).getTime();
             return tb - ta; // descending → newest first
           });
           prtDataset = prtList[0] ?? null;
@@ -618,14 +942,17 @@ const App = (() => {
     }
 
     if (!prtDataset) {
-      const msg = `No .prt dataset found for "${designId}" revision "${revisionApiId}".`;
+      const msg = `No NX dataset (category "Design NX") found for "${designId}" revision "${revisionApiId}".`;
       log(msg, 'warn');
       showToast(msg, 'warn');
       return;
     }
 
-    // -- 2. Build download URL and filename --------------------------------
-    const fileName  = prtDataset.fileName ?? prtDataset.name ?? `${designId}.prt`;
+    // -- 2. Build download URL and local filename --------------------------------
+    // Local cache uses {ID}_{revision}.prt so two revisions never overwrite each other.
+    const fileName  = revision
+      ? `${designId}_${revision}.prt`
+      : (prtDataset.fileName ?? prtDataset.name ?? `${designId}.prt`);
     const datasetId = prtDataset.id ?? prtDataset.datasetId ?? '';
     const rawUrl =
       prtDataset.downloadUrl ?? prtDataset.contentUrl ?? prtDataset.url ??
@@ -650,9 +977,18 @@ const App = (() => {
         log(`Checking assembly structure for "${designId}"\u2026`);
         await _downloadAssemblyTree(bridge, designId, revisionApiId);
         try {
-          await bridge.OpenCADFileInNX(designId, localPath);
-          log(`NX: "${fileName}" opened from cache.`, 'success');
-          showToast(`"${fileName}" opened in NX (cached).`, 'success');
+          const writable = isWritableStatus(status);
+          if (writable) {
+            await bridge.OpenCADFileInNX(designId, localPath);
+            log(`NX: "${fileName}" opened (cached).`, 'success');
+            showToast(`"${fileName}" opened in NX (cached).`, 'success');
+          } else {
+            await bridge.OpenCADFileReadOnlyInNX(designId, localPath);
+            log(`NX: "${fileName}" opened READ-ONLY (status: ${status || '?'}).`, 'warn');
+            showToast(`"${fileName}" opened read-only \u2014 status is "${status || '?'}".`, 'warn', 7000);
+          }
+          await _writePEBAttributesToNX(bridge, designId);
+          await _checkMaterialMatch(bridge, designId, revisionApiId);
         } catch (err) {
           log(`Error opening in NX: ${err}`, 'error');
         }
@@ -696,11 +1032,20 @@ const App = (() => {
     log(`Checking assembly structure for "${designId}"\u2026`);
     await _downloadAssemblyTree(bridge, designId, revisionApiId);
 
-    // -- 7. Open in NX -----------------------------------------------------
+    // -- 7. Open in NX (read-only if status is not Working) ----------------
     try {
-      await bridge.OpenCADFileInNX(designId, localPath);
-      log(`NX: "${fileName}" opened successfully.`, 'success');
-      showToast(`"${fileName}" opened in NX.`, 'success');
+      const writable = isWritableStatus(status);
+      if (writable) {
+        await bridge.OpenCADFileInNX(designId, localPath);
+        log(`NX: "${fileName}" opened.`, 'success');
+        showToast(`"${fileName}" opened in NX.`, 'success');
+      } else {
+        await bridge.OpenCADFileReadOnlyInNX(designId, localPath);
+        log(`NX: "${fileName}" opened READ-ONLY (status: ${status || '?'}).`, 'warn');
+        showToast(`"${fileName}" opened read-only — status is "${status || '?'}".`, 'warn', 7000);
+      }
+      await _writePEBAttributesToNX(bridge, designId);
+      await _checkMaterialMatch(bridge, designId, revisionApiId);
     } catch (err) {
       log(`Error opening in NX: ${err}`, 'error');
     }
@@ -838,35 +1183,121 @@ const App = (() => {
    * Reads the currently active NX part, creates a new design in PEB,
    * and uploads the .prt renamed to the auto-assigned design ID.
    */
-  async function saveToPEB() {
+  async function saveToPEB(forceCreate = false) {
     const bridge = getBridge();
     if (!bridge) { log('Bridge not available \u2013 cannot save to PEB.', 'error'); return; }
 
     const opts = { credentials: 'include', headers: { Accept: 'application/json' } };
 
-    // 1. Read active NX part from disk
-    log('Reading active NX part from disk\u2026');
-    showToast('Reading active NX part\u2026', 'info', 10000);
+    // 1. Determine which part to save
+    //    If more than one part is open in NX, ask the user to pick one.
+    let selectedFullPath = null;
+    try {
+      const openPartsJson = await bridge.GetOpenParts();
+      const openParts     = JSON.parse(openPartsJson);
+
+      if (openParts.length === 0) {
+        const msg = 'No saved NX part found. Please save the part in NX first (Ctrl+S).';
+        log(msg, 'error');
+        showToast(msg, 'error');
+        return;
+      }
+
+      if (openParts.length === 1) {
+        selectedFullPath = openParts[0].fullPath;
+      } else {
+        log(`${openParts.length} parts open \u2013 showing selection dialog.`, 'info');
+        const picked = await askSelectPart(openParts);
+        if (!picked) { log('Part selection cancelled.'); return; }
+        selectedFullPath = picked.fullPath;
+        log(`Selected: "${picked.fileName}"`);
+      }
+    } catch (err) {
+      log(`Cannot query open parts: ${err}`, 'error');
+      showToast(`Cannot query open parts: ${err}`, 'error');
+      return;
+    }
+
+    // 2. Block save if the file was opened read-only (non-Working status)
+    try {
+      const readOnly = await bridge.IsFileReadOnly(selectedFullPath);
+      if (readOnly) {
+        const msg = `Cannot save to PEB: "${selectedFullPath.split('\\').pop()}" is read-only. Only parts with status "Working" can be saved.`;
+        log(msg, 'error');
+        showToast(msg, 'error', 8000);
+        return;
+      }
+    } catch (err) {
+      log(`Read-only check failed: ${err}`, 'warn');
+    }
+
+    // 2b. Material check (non-blocking)
+    try {
+      const nxMaterial = ((await bridge.GetMaterialAttribute()) ?? '').trim();
+      if (!nxMaterial) {
+        const msg = 'Hinweis: In NX ist kein Material zugewiesen. Das Bauteil wird trotzdem gespeichert.';
+        log(msg, 'warn');
+        showToast(msg, 'warn', 8000);
+      } else {
+        log(`Material beim Speichern: "${nxMaterial}"`);
+        // Compare NX material with the PEB design's expected material.
+        // DS ID is embedded in the filename (e.g. DS00000001_01.prt).
+        // 1st: check _allRows (no API call); 2nd: fetch single design from API.
+        const fileBase  = selectedFullPath.split(/[\\/]/).pop() ?? '';
+        const dsIdMatch = fileBase.match(/^(DS\d+)(?:_[^.]+)?\.prt$/i);
+        if (dsIdMatch) {
+          const dsId = dsIdMatch[1].toUpperCase();
+          let pebMaterial = (_allRows?.find(r => r.id === dsId)?.material ?? '').trim();
+          if (!pebMaterial) {
+            try {
+              const resp = await fetch(
+                `${API_BASE}/api/v1/designs/${encodeURIComponent(dsId)}`, opts);
+              if (resp.ok) {
+                const design = await resp.json();
+                pebMaterial  = (design.material ?? design.materialName ?? '').trim();
+              }
+            } catch { /* ignore – comparison is optional */ }
+          }
+          if (pebMaterial) {
+            const nx  = nxMaterial.toLowerCase();
+            const peb = pebMaterial.toLowerCase();
+            const isMatch = nx === peb || peb.startsWith(nx + ' ') || nx.startsWith(peb + ' ');
+            if (!isMatch) {
+              const msg = `Hinweis: Material-Abweichung – NX: "${nxMaterial}" | PEB: "${pebMaterial}". Das Bauteil wird trotzdem gespeichert.`;
+              log(msg, 'warn');
+              showToast(msg, 'warn', 10000);
+            }
+          }
+        }
+      }
+    } catch (matErr) {
+      log(`Material-Prüfung übersprungen: ${matErr}`, 'warn');
+    }
+
+    // 3. Read selected part from disk
+    log(`Reading "${selectedFullPath}"\u2026`);
+    showToast('Reading NX part\u2026', 'info', 10000);
     let fileName, base64Data, sizeBytes;
     try {
-      const raw  = await bridge.GetActivePrtAsBase64();
+      const raw  = await bridge.GetPartAsBase64(selectedFullPath);
       const info = JSON.parse(raw);
       fileName   = info.fileName;
       base64Data = info.base64;
       sizeBytes  = info.sizeBytes ?? 0;
       log(`Read "${fileName}" (${(sizeBytes / 1024).toFixed(1)} KB)`);
     } catch (err) {
-      log(`Cannot read active NX part: ${err}`, 'error');
+      log(`Cannot read NX part: ${err}`, 'error');
       showToast(`Cannot read NX part: ${err}`, 'error');
       return;
     }
 
     // Detect whether the file is already associated with a PEB design
-    // (filename matches DS00000001.prt → update mode, skip create steps)
-    const existingDsMatch = fileName.match(/^(DS\d+)\.prt$/i);
-    const isUpdate        = !!existingDsMatch;
+    // Matches DS00000001.prt (legacy) or DS00000001_01.prt (with revision) → update mode
+    // forceCreate=true skips the update path and always creates a new design.
+    const existingDsMatch = fileName.match(/^(DS\d+)(?:_([^.]+))?\.prt$/i);
+    const isUpdate        = !forceCreate && !!existingDsMatch;
 
-    let newDesignId, revisionId, existingDatasets = [];
+    let newDesignId, revisionId, revisionStr = '01', existingDatasets = [];
 
     if (isUpdate) {
       // ---- UPDATE MODE: file already carries a DS ID ----------------------
@@ -939,11 +1370,12 @@ const App = (() => {
       const revList = Array.isArray(data) ? data : (data.content ?? data.revisions ?? []);
       if (revList.length === 0) throw new Error('No revisions found');
       const rev = revList[0];
-      revisionId = rev.revisionId ?? rev.id;
+      revisionId  = rev.revisionId ?? rev.id;
+      revisionStr = String(rev.revision ?? '01');
       if (revisionId == null) throw new Error('Cannot determine revision ID');
       // Datasets are embedded in the revision object – no extra API call needed
       existingDatasets = Array.isArray(rev.datasets) ? rev.datasets : [];
-      log(`Revision ID: ${revisionId} (${existingDatasets.length} existing dataset(s))`);
+      log(`Revision ID: ${revisionId} (rev "${revisionStr}", ${existingDatasets.length} existing dataset(s))`);
     } catch (err) {
       log(`Failed to get revision: ${err}`, 'error');
       showToast(`Revision lookup failed: ${err}`, 'error');
@@ -985,7 +1417,7 @@ const App = (() => {
     }
 
     // 5. Upload .prt
-    const uploadName = `${newDesignId}.prt`;
+    const uploadName = `${newDesignId}_${revisionStr}.prt`;
     log(`Uploading "${uploadName}" (${(sizeBytes / 1024).toFixed(1)} KB)\u2026`);
     try {
       const binary = atob(base64Data);
@@ -1009,6 +1441,161 @@ const App = (() => {
         throw new Error(`HTTP ${uploadResp.status}: ${txt.slice(0, 120)}`);
       }
 
+      // 5b. Thumbnail: delete existing (always replaced – no versioning), then upload new.
+      try {
+        // Delete all previous THUMBNAIL datasets for this revision
+        const prevThumbs = existingDatasets.filter(d =>
+          (d.categoryKey ?? '').toUpperCase() === 'THUMBNAIL');
+        for (const ds of prevThumbs) {
+          const dsId = ds.datasetId ?? ds.id;
+          if (!dsId) continue;
+          const r = await fetch(`${API_BASE}/api/v1/datasets/${encodeURIComponent(dsId)}`,
+            { method: 'DELETE', credentials: 'include' });
+          if (r.ok) log(`Deleted old thumbnail "${ds.fileName ?? dsId}".`);
+        }
+
+        log('Capturing NX screenshot for thumbnail\u2026');
+        const screenshotB64 = await bridge.GetScreenshotAsBase64();
+
+        const rawBin   = atob(screenshotB64);
+        const rawBytes = new Uint8Array(rawBin.length);
+        for (let i = 0; i < rawBin.length; i++) rawBytes[i] = rawBin.charCodeAt(i);
+        const thumbBlob = new Blob([rawBytes], { type: 'image/jpeg' });
+        const thumbName = `${newDesignId}_${revisionStr}_thumbnail.jpg`;
+
+        const thumbForm = new FormData();
+        thumbForm.append('revisionId',   String(revisionId));
+        thumbForm.append('revisionType', 'DESIGN');
+        thumbForm.append('category',     'THUMBNAIL');
+        thumbForm.append('thumbnail',    'true');
+        thumbForm.append('file', thumbBlob, thumbName);
+
+        const thumbResp = await fetch(`${API_BASE}/api/v1/datasets/upload`, {
+          method: 'POST',
+          credentials: 'include',
+          body: thumbForm
+        });
+        if (thumbResp.ok) {
+          log('Thumbnail uploaded.', 'success');
+        } else {
+          const txt = await thumbResp.text().catch(() => '');
+          log(`Thumbnail upload failed (HTTP ${thumbResp.status}): ${txt.slice(0, 120)}`, 'warn');
+        }
+      } catch (thumbErr) {
+        log(`Thumbnail upload skipped: ${thumbErr}`, 'warn'); // non-fatal
+      }
+
+      // 5c. JT export: only when the checkbox is checked; always replaces existing (no versioning).
+      if (document.getElementById('opt-export-jt')?.checked) {
+        try {
+          // Delete all previous RENDERING_JT datasets for this revision
+          const prevJt = existingDatasets.filter(d =>
+            (d.categoryKey ?? '').toUpperCase() === 'DESIGN_JT');
+          for (const ds of prevJt) {
+            const dsId = ds.datasetId ?? ds.id;
+            if (!dsId) continue;
+            const r = await fetch(`${API_BASE}/api/v1/datasets/${encodeURIComponent(dsId)}`,
+              { method: 'DELETE', credentials: 'include' });
+            if (r.ok) log(`Deleted old JT dataset "${ds.fileName ?? dsId}".`);
+          }
+
+          log('Exporting JT from NX\u2026');
+          const jtBase64 = await bridge.ExportJtAsBase64();
+
+          const jtBin   = atob(jtBase64);
+          const jtBytes = new Uint8Array(jtBin.length);
+          for (let i = 0; i < jtBin.length; i++) jtBytes[i] = jtBin.charCodeAt(i);
+          const jtBlob = new Blob([jtBytes], { type: 'application/octet-stream' });
+          const jtName = `${newDesignId}_${revisionStr}.jt`;
+
+          const jtForm = new FormData();
+          jtForm.append('revisionId',   String(revisionId));
+          jtForm.append('revisionType', 'DESIGN');
+          jtForm.append('category',     'DESIGN_JT');
+          jtForm.append('file', jtBlob, jtName);
+
+          const jtResp = await fetch(`${API_BASE}/api/v1/datasets/upload`, {
+            method: 'POST',
+            credentials: 'include',
+            body: jtForm
+          });
+          if (jtResp.ok) {
+            log('JT file uploaded.', 'success');
+          } else {
+            const txt = await jtResp.text().catch(() => '');
+            log(`JT upload failed (HTTP ${jtResp.status}): ${txt.slice(0, 120)}`, 'warn');
+          }
+        } catch (jtErr) {
+          log(`JT export/upload skipped: ${jtErr}`, 'warn'); // non-fatal
+        }
+      }
+
+      // 5d. Sync PEB design attributes ↔ NX (non-blocking)
+      // One GET for all attribute work: write department → NX, write mass → PEB.
+      try {
+        const getResp = await fetch(
+          `${API_BASE}/api/v1/designs/${encodeURIComponent(newDesignId)}`, opts);
+        if (!getResp.ok)
+          throw new Error(`GET design failed (HTTP ${getResp.status})`);
+        const getRaw = await getResp.json();
+        const designData = getRaw.design ?? getRaw;
+        log(`Design-Felder vom Server: ${Object.keys(designData).join(', ')}`);
+
+        // -- Department → NX part property (category "PEB Interface") --
+        const dept = (designData.department ?? '').trim();
+        if (dept) {
+          try {
+            const result = await bridge.SetPEBDepartment(dept);
+            if ((result ?? '').startsWith('OK')) {
+              log(`NX-Attribut PEB_Department = "${dept}" gesetzt (${result}).`, 'success');
+            } else {
+              log(`PEB_Department: ${result}`, 'warn');
+            }
+          } catch (deptErr) {
+            log(`PEB_Department konnte nicht gesetzt werden: ${deptErr}`, 'warn');
+          }
+        }
+
+        // -- Mass → PEB design field --
+        try {
+          const massStr = ((await bridge.GetMassKg()) ?? '').trim();
+          const massVal = parseFloat(massStr);
+          if (massStr && massVal > 0) {
+            const massForPEB = massVal.toFixed(1);
+            log(`Masse: ${massVal.toFixed(3)} kg – wird nach PEB geschrieben (${massForPEB})…`);
+
+            const putBody = {
+              name:       designData.name       ?? newDesignId,
+              department: designData.department ?? 'NX',
+              mass:       massForPEB,
+              material:   designData.material   || null
+            };
+            log(`PUT body: ${JSON.stringify(putBody)}`);
+
+            const putResp = await fetch(
+              `${API_BASE}/api/designs/${encodeURIComponent(newDesignId)}`,
+              {
+                method: 'PUT',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                body: JSON.stringify(putBody)
+              });
+            if (putResp.ok) {
+              log(`Masse "${massForPEB} kg" in PEB gespeichert.`, 'success');
+            } else {
+              const txt = await putResp.text().catch(() => '');
+              log(`Masse konnte nicht gespeichert werden (HTTP ${putResp.status}): ${txt}`, 'warn');
+            }
+          } else if (!massStr) {
+            log('Masse konnte nicht berechnet werden (kein Material oder kein K\xf6rper?).', 'warn');
+          }
+        } catch (massErr) {
+          log(`Masse-Attribut \xfcbersprungen: ${massErr}`, 'warn');
+        }
+      } catch (syncErr) {
+        log(`PEB-Attribut-Sync \xfcbersprungen: ${syncErr}`, 'warn');
+      }
+
       if (isUpdate) {
         log(`Updated design "${newDesignId}" in PEB.`, 'success');
         showToast(`Updated "${newDesignId}" in PEB`, 'success');
@@ -1016,9 +1603,9 @@ const App = (() => {
         log(`Saved to PEB: design "${newDesignId}", file "${uploadName}".`, 'success');
         showToast(`Saved to PEB as "${newDesignId}"`, 'success');
 
-        // 6. Rename part in NX to DS ID so future saves update the same design
+        // 6. Rename part in NX to DS ID + revision so future saves update the same design
         try {
-          const newPath = await bridge.SavePartAsDsId(newDesignId);
+          const newPath = await bridge.SavePartAsDsId(newDesignId, revisionStr);
           log(`NX part renamed \u2192 "${newPath}"`, 'success');
         } catch (renameErr) {
           log(`Upload succeeded, but NX rename failed: ${renameErr}`, 'warn');
@@ -1029,6 +1616,12 @@ const App = (() => {
       showToast(`Upload failed: ${err}`, 'error');
     }
   }
+
+  /**
+   * Always creates a new PEB design from the current NX part,
+   * even when the file already has a DS ID ("Save as new design").
+   */
+  function saveAsToPEB() { return saveToPEB(true); }
 
   /**
    * Clears the activity log.
@@ -1068,8 +1661,10 @@ const App = (() => {
 
     try {
       const result = await bridge.ClearCache();
-      log(`Cache cleared: ${result}`, 'success');
-      showToast(`Cache cleared: ${result}`, 'success');
+      // Result contains "X file(s) in use by NX were skipped" when locked files exist
+      const hasSkipped = result.toLowerCase().includes('skipped');
+      log(`Cache cleared: ${result}`, hasSkipped ? 'warn' : 'success');
+      showToast(`Cache cleared: ${result}`, hasSkipped ? 'warn' : 'success');
     } catch (err) {
       log(`Failed to clear cache: ${err}`, 'error');
       showToast(`Cache clear failed: ${err}`, 'error');
@@ -1103,17 +1698,55 @@ const App = (() => {
     _init();
   }
 
+  /**
+   * Reads position and orientation of every component in the currently open
+   * NX assembly (all levels) and prints them to the Activity Log.
+   */
+  async function showAssemblyTransforms() {
+    const bridge = getBridge();
+    if (!bridge) { log('Bridge nicht verfügbar.', 'error'); return; }
+
+    log('Lese Baugruppen-Komponenten…');
+    let components;
+    try {
+      const json = await bridge.GetAssemblyComponentTransforms();
+      components = JSON.parse(json);
+    } catch (err) {
+      log(`Fehler beim Lesen der Komponenten-Transforms: ${err}`, 'error');
+      return;
+    }
+
+    if (!components || components.length === 0) {
+      log('Keine Baugruppenkomponenten gefunden. Ist das aktive Part ein Assembly?', 'warn');
+      return;
+    }
+
+    log(`${components.length} Komponente(n) gefunden:`, 'success');
+    for (const c of components) {
+      const pad = '  '.repeat(c.depth); // non-breaking spaces for indent
+      log(`${pad}[L${c.depth}] ${c.name}  (${c.fileName || '–'})`);
+      log(`${pad}  XYZ: x=${c.x}  y=${c.y}  z=${c.z}`);
+      log(`${pad}  I:   (${c.iX}, ${c.iY}, ${c.iZ})`);
+      log(`${pad}  J:   (${c.jX}, ${c.jY}, ${c.jZ})`);
+      log(`${pad}  K:   (${c.kX}, ${c.kY}, ${c.kZ})`);
+    }
+  }
+
   // Expose public API
   return {
     openInNX,
     saveToPEB,
+    saveAsToPEB,
     loadAttributes,
     resetAttributes,
     saveAttributes,
     filterTable,
     clearSearch,
     clearLog,
-    clearCache
+    clearCache,
+    applyTableFilters,
+    clearTableFilters,
+    showAssemblyTransforms
   };
 
 })();

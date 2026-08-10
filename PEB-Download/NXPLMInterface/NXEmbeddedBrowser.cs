@@ -92,13 +92,13 @@ namespace NXPLMInterface
                     userDataFolder:          userDataFolder,
                     options: new CoreWebView2EnvironmentOptions
                     {
-                        // --allow-file-access-from-files  : allows relative imports from file://
-                        // --disable-web-security          : disables CORS for internal API calls
-                        // --auth-server-whitelist         : enables Windows SSO (NTLM/Kerberos) for
-                        //   the PEB host so no credential dialog ever appears (uses the current
-                        //   Windows session ticket automatically)
+                        // --disable-web-security: still required because the JS frontend makes
+                        //   fetch() calls directly to the PEB API and the server does not send
+                        //   CORS headers for our virtual origin.  TODO: remove once all API calls
+                        //   are proxied through PLMBridge (C# HttpClient).
+                        // --auth-server-whitelist: enables transparent NTLM/Kerberos SSO for
+                        //   fetch() calls to the PEB host – no credential dialog.
                         AdditionalBrowserArguments =
-                            "--allow-file-access-from-files " +
                             "--disable-web-security " +
                             "--auth-server-whitelist=rngvm01429.de.bosch.com " +
                             "--auth-negotiate-delegate-whitelist=rngvm01429.de.bosch.com"
@@ -124,18 +124,23 @@ namespace NXPLMInterface
                 _webView.CoreWebView2.AddHostObjectToScript("plmBridge", _bridge);
 
                 // ----------------------------------------------------------------
-                // 4. Navigate to the frontend entry point
+                // 4. Map a virtual hostname to the wwwroot folder so the frontend
+                //    is served as https://pebplm.internal/ instead of file://.
+                //    This gives the page a stable, predictable origin and removes
+                //    the need for --allow-file-access-from-files.
                 // ----------------------------------------------------------------
-                string indexPath = Path.Combine(WwwRootPath, "index.html");
-
-                if (!File.Exists(indexPath))
+                if (!File.Exists(Path.Combine(WwwRootPath, "index.html")))
                     throw new FileNotFoundException(
-                        $"Frontend not found. Expected: {indexPath}");
+                        $"Frontend not found. Expected: {Path.Combine(WwwRootPath, "index.html")}");
 
-                // Use file:// URI so relative imports (app.js, styles) resolve correctly
-                _webView.CoreWebView2.Navigate(new Uri(indexPath).AbsoluteUri);
+                _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                    "pebplm.internal",
+                    WwwRootPath,
+                    CoreWebView2HostResourceAccessKind.Allow);
 
-                Console.WriteLine($"[NXEmbeddedBrowser] WebView2 navigated to: {indexPath}");
+                _webView.CoreWebView2.Navigate("https://pebplm.internal/index.html");
+
+                Console.WriteLine($"[NXEmbeddedBrowser] WebView2 navigated to https://pebplm.internal/ (wwwroot: {WwwRootPath})");
             }
             catch (Exception ex)
             {
@@ -154,11 +159,11 @@ namespace NXPLMInterface
 
         private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
         {
-            // Allow: local frontend, localhost, and the PEB database API
-            if (!e.Uri.StartsWith("file://",                                 StringComparison.OrdinalIgnoreCase) &&
-                !e.Uri.StartsWith("http://localhost",                        StringComparison.OrdinalIgnoreCase) &&
-                !e.Uri.StartsWith("https://localhost",                       StringComparison.OrdinalIgnoreCase) &&
-                !e.Uri.StartsWith("https://rngvm01429.de.bosch.com:8444",    StringComparison.OrdinalIgnoreCase))
+            // Allow: virtual frontend host, localhost (dev), and the PEB API
+            if (!e.Uri.StartsWith("https://pebplm.internal",             StringComparison.OrdinalIgnoreCase) &&
+                !e.Uri.StartsWith("http://localhost",                     StringComparison.OrdinalIgnoreCase) &&
+                !e.Uri.StartsWith("https://localhost",                    StringComparison.OrdinalIgnoreCase) &&
+                !e.Uri.StartsWith("https://rngvm01429.de.bosch.com:8444", StringComparison.OrdinalIgnoreCase))
             {
                 Console.WriteLine($"[NXEmbeddedBrowser] Blocked navigation to: {e.Uri}");
                 e.Cancel = true;

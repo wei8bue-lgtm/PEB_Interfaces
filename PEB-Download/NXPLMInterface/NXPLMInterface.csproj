@@ -57,6 +57,10 @@
       <HintPath>$(UGII_BASE_DIR)\NXBIN\managed\NXOpen.Utilities.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <Reference Include="NXOpenUI">
+      <HintPath>$(UGII_BASE_DIR)\NXBIN\managed\NXOpenUI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <!-- Copy WebView2 runtime artefacts to output so NX can find them -->
